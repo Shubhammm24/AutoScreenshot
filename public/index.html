@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Monitor Dashboard</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="header">
+    <div class="header-left">
+      <div class="logo"><span>📸</span><span>Monitor Dashboard</span></div>
+    </div>
+    <div class="header-right">
+      <div class="status-badge" id="statusBadge"><span class="status-dot"></span><span>Active</span></div>
+    </div>
+  </header>
+  <main class="main">
+    <section class="stats-bar" id="statsBar">
+      <div class="stat-card"><div class="stat-info"><span class="stat-value" id="totalCaptures">--</span><span class="stat-label">Total Captures</span></div></div>
+      <div class="stat-card"><div class="stat-info"><span class="stat-value" id="totalStorage">--</span><span class="stat-label">Storage Used</span></div></div>
+      <div class="stat-card"><div class="stat-info"><span class="stat-value" id="firstCapture">--</span><span class="stat-label">First Capture</span></div></div>
+      <div class="stat-card"><div class="stat-info"><span class="stat-value" id="lastCapture">--</span><span class="stat-label">Last Capture</span></div></div>
+    </section>
+    <section class="activity-section">
+      <h2 class="section-title">📊 Hourly Activity</h2>
+      <div class="activity-chart" id="activityChart"></div>
+    </section>
+    <section class="filters">
+      <div class="filter-group"><label>Date</label><select id="dateFilter"><option value="">All Dates</option></select></div>
+      <div class="filter-group"><label>Time Range</label><div class="time-range"><input type="number" id="startHour" min="0" max="23" placeholder="0"><span>to</span><input type="number" id="endHour" min="0" max="23" placeholder="23"></div></div>
+      <button class="btn-filter" id="applyFilter">Apply</button>
+      <button class="btn-refresh" id="refreshBtn">Refresh</button>
+    </section>
+    <section class="gallery" id="gallery"><div class="loading-state" id="loadingState"><div class="spinner"></div><p>Loading...</p></div></section>
+    <div class="pagination" id="pagination"></div>
+    <div class="empty-state" id="emptyState" style="display:none;"><h3>No captures yet</h3><p>Screenshots will appear here once the monitor starts capturing.</p></div>
+  </main>
+  <div class="lightbox" id="lightbox">
+    <div class="lightbox-overlay" id="lightboxOverlay"></div>
+    <div class="lightbox-content">
+      <button class="lightbox-close" id="lightboxClose">&times;</button>
+      <button class="lightbox-nav lightbox-prev" id="lightboxPrev">&#8249;</button>
+      <button class="lightbox-nav lightbox-next" id="lightboxNext">&#8250;</button>
+      <img id="lightboxImg" src="" alt="Screenshot">
+      <div class="lightbox-info" id="lightboxInfo"></div>
+    </div>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

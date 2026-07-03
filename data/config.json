@@ -1,0 +1,7 @@
+{
+  "username": "admin",
+  "password": "shot@2026",
+  "enableTunnel": false,
+  "tunnelSubdomain": "",
+  "sessionSecret": "2768bc1d24304c6cc7b23c0fa2916ac28e1d562245de235b38b6153b490e2eb2"
+}
