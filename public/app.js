@@ -12,6 +12,7 @@ const lightbox = document.getElementById('lightbox');
 const lightboxImg = document.getElementById('lightboxImg');
 const lightboxInfo = document.getElementById('lightboxInfo');
 const dateFilter = document.getElementById('dateFilter');
+const searchInput = document.getElementById('searchInput');
 
 // ── API helpers ───────────────────────────────────────────────
 async function fetchJSON(url) {
@@ -76,6 +77,8 @@ async function loadCaptures(page = 1) {
     let url = `/api/captures?page=${page}&limit=30`;
     const date = dateFilter.value;
     if (date) url += `&date=${date}`;
+    const search = searchInput.value;
+    if (search) url += `&search=${encodeURIComponent(search)}`;
     const sh = document.getElementById('startHour').value;
     const eh = document.getElementById('endHour').value;
     if (sh !== '' && eh !== '') url += `&startHour=${sh}&endHour=${eh}`;
@@ -135,7 +138,21 @@ function openLightbox(index) {
   const cap = captures[index];
   lightboxImg.src = '/captures/' + cap.filename;
   const dt = new Date(cap.timestamp);
-  lightboxInfo.textContent = `${dt.toLocaleString()} — ${cap.width}x${cap.height} — ${(cap.file_size/1024).toFixed(0)} KB`;
+  
+  const formattedText = cap.ocr_text ? cap.ocr_text.replace(/\\n/g, '<br>') : '<em style="color:#888">No text detected or extracted yet.</em>';
+  
+  lightboxInfo.innerHTML = `
+    <div style="display:flex; justify-content: space-between; align-items:center; margin-bottom:10px;">
+      <strong>${dt.toLocaleString()}</strong>
+      <span style="color:#888">${cap.width}x${cap.height} &bull; ${(cap.file_size/1024).toFixed(0)} KB</span>
+    </div>
+    <div style="background:#1a1a26; padding:12px; border-radius:6px; border:1px solid #2a2a3a;">
+      <div style="font-size:11px; text-transform:uppercase; color:#6c5ce7; font-weight:bold; margin-bottom:6px;">Extracted Text (OCR)</div>
+      <div style="max-height:150px; overflow-y:auto; font-size:13px; color:#e8e8f0; line-height:1.5;">
+        ${formattedText}
+      </div>
+    </div>
+  `;
   lightbox.classList.add('active');
   document.body.style.overflow = 'hidden';
 }

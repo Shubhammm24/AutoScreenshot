@@ -130,19 +130,27 @@ app.get('/api/captures', (req, res) => {
     const limit = parseInt(req.query.limit) || 50;
     const offset = (page - 1) * limit;
     const date = req.query.date || null;
+    const search = req.query.search || null;
 
-    let whereClause = '';
+    let whereClauses = [];
     const params = [];
 
     if (date) {
-      whereClause = "WHERE timestamp LIKE ?";
+      whereClauses.push("timestamp LIKE ?");
       params.push(`${date}%`);
     }
+
+    if (search) {
+      whereClauses.push("ocr_text LIKE ?");
+      params.push(`%${search}%`);
+    }
+
+    let whereClause = whereClauses.length > 0 ? "WHERE " + whereClauses.join(" AND ") : "";
 
     const countStmt = db.prepare(`SELECT COUNT(*) as total FROM captures ${whereClause}`);
     const total = countStmt.get(...params).total;
 
-    let query = `SELECT * FROM captures ${whereClause} ORDER BY timestamp_unix DESC LIMIT ? OFFSET ?`;
+    let query = `SELECT id, filename, thumbnail, timestamp, timestamp_unix, file_size, width, height, substr(ocr_text, 1, 100) as ocr_text_preview, ocr_text FROM captures ${whereClause} ORDER BY timestamp_unix DESC LIMIT ? OFFSET ?`;
     params.push(limit, offset);
     let captures = db.prepare(query).all(...params);
 

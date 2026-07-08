@@ -1,7 +1,7 @@
 /**
  * Screenshot Capture Service
  * Runs silently in the background, captures screenshots at intervals,
- * compresses and stores them with timestamps.
+ * compresses, extracts text via OCR, uploads to Cloud, and checks for duplicates.
  */
 
 const fs = require('fs');
@@ -9,16 +9,36 @@ const path = require('path');
 const screenshot = require('screenshot-desktop');
 const sharp = require('sharp');
 const Database = require('better-sqlite3');
+const Tesseract = require('tesseract.js');
+const notifier = require('node-notifier');
+const pixelmatch = require('pixelmatch');
+const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
 
 // ── Configuration ──────────────────────────────────────────────
 const CONFIG = {
-  captureIntervalMs: 60 * 1000,        // Capture every 30 seconds
+  captureIntervalMs: 60 * 1000,        // Capture every 60 seconds
   screenshotsDir: path.join(__dirname, 'data', 'captures'),
   dbPath: path.join(__dirname, 'data', 'monitor.db'),
   imageQuality: 60,                     // JPEG quality (lower = smaller files)
   maxStorageDays: 7,                    // Auto-delete after 7 days
   thumbnailWidth: 400,                  // Thumbnail width
+  enableSmartIntervals: true,           // Skip idle screens
+  enableS3Upload: false,                // Set to true to enable Cloud Storage
+  s3Config: {
+    region: 'us-east-1',
+    credentials: { accessKeyId: '', secretAccessKey: '' },
+    bucket: 'my-monitor-bucket'
+  }
 };
+
+let lastImageRaw = null;
+let lastImageWidth = 0;
+let lastImageHeight = 0;
+
+let s3Client = null;
+if (CONFIG.enableS3Upload && CONFIG.s3Config.credentials.accessKeyId) {
+  s3Client = new S3Client(CONFIG.s3Config);
+}
 
 // ── Ensure directories exist ───────────────────────────────────
 function ensureDirs() {
@@ -48,11 +68,18 @@ function initDb() {
       timestamp_unix INTEGER NOT NULL,
       file_size INTEGER DEFAULT 0,
       width INTEGER DEFAULT 0,
-      height INTEGER DEFAULT 0
+      height INTEGER DEFAULT 0,
+      ocr_text TEXT DEFAULT ''
     );
 
     CREATE INDEX IF NOT EXISTS idx_timestamp ON captures(timestamp_unix DESC);
   `);
+
+  try {
+    db.exec("ALTER TABLE captures ADD COLUMN ocr_text TEXT DEFAULT ''");
+  } catch (e) {
+    // Ignore if column already exists
+  }
 
   return db;
 }
@@ -74,8 +101,42 @@ async function captureScreen(db) {
     // Capture
     const imgBuffer = await screenshot({ format: 'png' });
 
-    // Get dimensions
-    const metadata = await sharp(imgBuffer).metadata();
+    // Diffing / Smart Intervals
+    const { data: rawData, info: metadata } = await sharp(imgBuffer).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const width = metadata.width;
+    const height = metadata.height;
+
+    if (CONFIG.enableSmartIntervals && lastImageRaw && lastImageWidth === width && lastImageHeight === height) {
+      const numDiffPixels = pixelmatch(lastImageRaw, rawData, null, width, height, { threshold: 0.1 });
+      const diffPercentage = (numDiffPixels / (width * height)) * 100;
+      if (diffPercentage < 1) { // Less than 1% difference, screen is idle
+        console.log(`[${timestamp}] Skipped: Screen idle (diff: ${diffPercentage.toFixed(2)}%)`);
+        return; // Skip saving
+      }
+    }
+
+    lastImageRaw = rawData;
+    lastImageWidth = width;
+    lastImageHeight = height;
+
+    // Visual Notification (Transparency Feature)
+    notifier.notify({
+      title: 'Screenshot Monitor',
+      message: 'Captured new screen activity.',
+      icon: path.join(__dirname, 'public', 'favicon.ico'),
+      sound: false,
+      wait: false
+    });
+
+    // OCR Text Extraction
+    console.log(`[${timestamp}] Processing capture & extracting text...`);
+    let ocrText = '';
+    try {
+      const { data: { text } } = await Tesseract.recognize(imgBuffer, 'eng', { logger: () => {} });
+      ocrText = text.trim();
+    } catch (ocrErr) {
+      console.error(`[ERROR] OCR failed: ${ocrErr.message}`);
+    }
 
     // Compress full image
     const fullPath = path.join(datePath, filename);
@@ -92,10 +153,21 @@ async function captureScreen(db) {
 
     const stats = fs.statSync(fullPath);
 
+    // S3 Cloud Storage Integration
+    if (s3Client) {
+      const fileStream = fs.createReadStream(fullPath);
+      await s3Client.send(new PutObjectCommand({
+        Bucket: CONFIG.s3Config.bucket,
+        Key: \`\${dateFolder}/\${filename}\`,
+        Body: fileStream,
+        ContentType: 'image/jpeg'
+      })).then(() => console.log('Uploaded to S3')).catch(e => console.error('S3 Upload failed:', e.message));
+    }
+
     // Store in database
     const stmt = db.prepare(`
-      INSERT INTO captures (filename, thumbnail, timestamp, timestamp_unix, file_size, width, height)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO captures (filename, thumbnail, timestamp, timestamp_unix, file_size, width, height, ocr_text)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     stmt.run(
@@ -104,11 +176,12 @@ async function captureScreen(db) {
       timestamp,
       Math.floor(now.getTime() / 1000),
       stats.size,
-      metadata.width || 0,
-      metadata.height || 0
+      width,
+      height,
+      ocrText
     );
 
-    console.log(`[${timestamp}] Captured: ${filename} (${(stats.size / 1024).toFixed(1)} KB)`);
+    console.log(`[${timestamp}] Captured: ${filename} (${(stats.size / 1024).toFixed(1)} KB) | OCR: ${ocrText.length} chars`);
   } catch (err) {
     // Silently continue on error (e.g., locked screen)
     console.error(`[ERROR] Capture failed: ${err.message}`);
